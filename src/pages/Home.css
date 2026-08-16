@@ -1,0 +1,99 @@
+.home-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background-color: #121212;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.home-actions-massive {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+}
+
+.massive-btn {
+  flex: 1;
+  width: 100%;
+  border: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  transition: opacity 0.2s, background-color 0.2s;
+  padding: 2rem;
+}
+
+.massive-btn:focus,
+.massive-btn:active {
+  outline: 5px solid #ffffff;
+  outline-offset: -10px;
+}
+
+.speaker-btn {
+  background-color: #0056b3;
+  color: #ffffff;
+}
+
+.speaker-btn:hover {
+  background-color: #004494;
+}
+
+.signer-btn {
+  background-color: #1e7e34;
+  color: #ffffff;
+  border-top: 4px solid #000;
+}
+
+.signer-btn:hover {
+  background-color: #176429;
+}
+
+.btn-content {
+  text-align: center;
+}
+
+.btn-icon {
+  font-size: 5rem;
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.btn-title {
+  font-size: 3.5rem;
+  font-weight: 900;
+  margin: 0;
+  letter-spacing: 2px;
+}
+
+.btn-desc {
+  font-size: 1.5rem;
+  margin-top: 0.5rem;
+  opacity: 0.9;
+  font-weight: 600;
+}
+
+.home-footer {
+  display: flex;
+  justify-content: space-around;
+  padding: 1rem;
+  background-color: #000000;
+}
+
+.footer-btn {
+  background: none;
+  border: 1px solid #444;
+  color: #aaa;
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.footer-btn:hover {
+  background-color: #222;
+  color: #fff;
+}

@@ -1,0 +1,9 @@
+mediapipe
+opencv-python
+tensorflow
+tensorflowjs
+scikit-learn
+pandas
+numpy
+matplotlib
+seaborn

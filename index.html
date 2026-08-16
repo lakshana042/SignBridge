@@ -1,0 +1,2806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SignBridge — Real-time Sign Language Translator</title>
+  
+  <!-- Typography and Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous">
+
+  <!-- MediaPipe Hands & Camera CDNs -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    /* Design Tokens */
+    :root {
+      --bg-base: #060913;
+      --bg-surface: #0c1224;
+      --bg-surface-glass: rgba(12, 18, 36, 0.65);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(0, 242, 254, 0.15);
+      
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      
+      --accent-indigo: #6366f1;
+      --accent-cyan: #00f2fe;
+      --accent-emerald: #10b981;
+      --accent-pink: #ff007f;
+      --accent-orange: #f59e0b;
+      --accent-red: #ef4444;
+
+      --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      
+      --shadow-neon: 0 0 20px rgba(0, 242, 254, 0.25);
+      --shadow-card: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+      --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Background futuristic overlay elements */
+    body::before {
+      content: '';
+      position: fixed;
+      top: -10%;
+      left: -10%;
+      width: 50%;
+      height: 50%;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      bottom: -10%;
+      right: -10%;
+      width: 50%;
+      height: 50%;
+      background: radial-gradient(circle, rgba(0, 242, 254, 0.12) 0%, transparent 70%);
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.02);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    /* Core Container Layout */
+    .app-header {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background: rgba(6, 9, 19, 0.8);
+      border-bottom: 1px solid var(--border-color);
+      padding: 1.25rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand-container {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      font-size: 1.75rem;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-indigo));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 2px 8px rgba(0, 242, 254, 0.3));
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 1.5rem;
+      letter-spacing: -0.025em;
+    }
+
+    .brand-tag {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-left: 0.5rem;
+      border: 1px solid var(--border-color);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+    }
+
+    /* Live status indicator bar */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .status-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--text-muted);
+      position: relative;
+    }
+
+    .status-dot.active-scanning {
+      background-color: var(--accent-orange);
+      box-shadow: 0 0 10px var(--accent-orange);
+      animation: pulse-orange 1.5s infinite alternate;
+    }
+
+    .status-dot.active-detected {
+      background-color: var(--accent-cyan);
+      box-shadow: 0 0 12px var(--accent-cyan);
+      animation: pulse-cyan 1.2s infinite alternate;
+    }
+
+    .status-dot.offline {
+      background-color: var(--text-muted);
+      box-shadow: none;
+    }
+
+    @keyframes pulse-orange {
+      0% { transform: scale(0.9); opacity: 0.6; }
+      100% { transform: scale(1.25); opacity: 1; }
+    }
+    @keyframes pulse-cyan {
+      0% { transform: scale(0.9); opacity: 0.6; }
+      100% { transform: scale(1.3); opacity: 1; }
+    }
+
+    /* Main Dashboard Grid */
+    .dashboard-container {
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 2rem;
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 2rem;
+      flex-grow: 1;
+    }
+
+    @media (max-width: 1024px) {
+      .dashboard-container {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .dashboard-container {
+        padding: 1rem;
+        gap: 1rem;
+      }
+      .app-header {
+        padding: 1rem;
+        flex-direction: column;
+        gap: 0.75rem;
+        align-items: flex-start;
+      }
+      .status-bar {
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+
+    /* Left Section: Video feed + sentence buffer */
+    .feed-section {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Sentence Buffer Bar */
+    .sentence-buffer-card {
+      background: var(--bg-surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      box-shadow: var(--shadow-card);
+      transition: var(--transition-smooth);
+    }
+
+    .sentence-buffer-card:hover {
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .sentence-left {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      flex-grow: 1;
+      overflow: hidden;
+    }
+
+    .sentence-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.075em;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .sentence-content {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow-x: auto;
+      display: flex;
+      gap: 0.5rem;
+      padding-bottom: 2px;
+    }
+
+    .sentence-word {
+      background: rgba(99, 102, 241, 0.15);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      padding: 0.1rem 0.6rem;
+      border-radius: 6px;
+      animation: word-fade-in 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    @keyframes word-fade-in {
+      0% { transform: translateY(8px) scale(0.9); opacity: 0; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .sentence-actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    /* Video Feed Container Card */
+    .video-feed-card {
+      position: relative;
+      background: #000;
+      border-radius: 20px;
+      overflow: hidden;
+      aspect-ratio: 16/9;
+      border: 1px solid var(--border-color);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .video-feed-card.active-scanning {
+      border-color: rgba(99, 102, 241, 0.3);
+    }
+
+    .video-feed-card.active-detected {
+      border-color: var(--accent-cyan);
+      box-shadow: var(--shadow-neon);
+    }
+
+    .video-element {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: block;
+    }
+
+    .overlay-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    /* Countdown & Capture State Overlays */
+    .countdown-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(6, 9, 19, 0.8);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .countdown-overlay.visible {
+      opacity: 1;
+    }
+
+    .countdown-number {
+      font-family: var(--font-display);
+      font-size: 8rem;
+      font-weight: 800;
+      color: var(--accent-cyan);
+      text-shadow: 0 0 30px rgba(0, 242, 254, 0.6);
+      animation: number-pulse 1s infinite;
+    }
+
+    @keyframes number-pulse {
+      0% { transform: scale(0.85); opacity: 0.5; }
+      50% { transform: scale(1.05); opacity: 1; }
+      100% { transform: scale(0.9); opacity: 0.5; }
+    }
+
+    .countdown-text {
+      font-size: 1.5rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+
+    /* Camera error or offline placeholder */
+    .camera-placeholder {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at center, #0e162d 0%, #050813 100%);
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1.25rem;
+      color: var(--text-secondary);
+      text-align: center;
+      padding: 2rem;
+    }
+
+    .placeholder-icon {
+      font-size: 4rem;
+      color: var(--text-muted);
+      background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.01) 100%);
+      border: 1px solid var(--border-color);
+      width: 100px;
+      height: 100px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      margin-bottom: 0.5rem;
+    }
+
+    .placeholder-title {
+      font-family: var(--font-display);
+      font-size: 1.5rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .placeholder-desc {
+      font-size: 0.95rem;
+      color: var(--text-muted);
+      max-width: 380px;
+      line-height: 1.5;
+    }
+
+    /* Subtitle caption overlay bar at bottom */
+    .caption-bar {
+      position: absolute;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 3rem);
+      background: rgba(6, 9, 19, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 0.75rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.5rem;
+      z-index: 8;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 10px);
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    .caption-bar.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .caption-content {
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+    }
+
+    .caption-prefix {
+      font-size: 0.75rem;
+      color: var(--accent-cyan);
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+
+    .caption-text {
+      font-family: var(--font-display);
+      font-size: 2.25rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .confidence-meter-container {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      width: 120px;
+    }
+
+    .confidence-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .confidence-track {
+      height: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 3px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .confidence-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-indigo), var(--accent-cyan));
+      border-radius: 3px;
+      transition: width 0.15s ease;
+    }
+
+    /* Left panel training flash effect */
+    .flash-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: white;
+      opacity: 0;
+      z-index: 9;
+      pointer-events: none;
+    }
+
+    .flash-overlay.active {
+      animation: flash-animation 0.15s ease-out;
+    }
+
+    @keyframes flash-animation {
+      0% { opacity: 0; }
+      30% { opacity: 0.45; }
+      100% { opacity: 0; }
+    }
+
+    /* Right Section: Side panel layout */
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Glass Card Standard */
+    .glass-card {
+      background: var(--bg-surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 1.5rem;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .card-title i {
+      color: var(--accent-indigo);
+    }
+
+    /* Toggle Tab Controls (4-Tab Bar) */
+    .mode-tab-bar {
+      display: flex;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.25rem;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .mode-tab {
+      flex: 1;
+      padding: 0.6rem 0.35rem;
+      border: none;
+      background: none;
+      color: var(--text-secondary);
+      font-family: var(--font-body);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: var(--transition-smooth);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+      z-index: 2;
+      white-space: nowrap;
+    }
+
+    .mode-tab.active {
+      color: var(--text-primary);
+    }
+
+    .tab-slider {
+      position: absolute;
+      top: 0.25rem;
+      left: 0.25rem;
+      width: calc(25% - 0.25rem);
+      height: calc(100% - 0.5rem);
+      background: linear-gradient(135deg, var(--accent-indigo), rgba(99, 102, 241, 0.8));
+      border-radius: 8px;
+      z-index: 1;
+      transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+    }
+
+    .mode-tab-bar.speaker-active .tab-slider { transform: translateX(100%); }
+    .mode-tab-bar.convo-active .tab-slider { transform: translateX(200%); }
+    .mode-tab-bar.train-active .tab-slider { transform: translateX(300%); }
+
+    /* Panel Visibility Controls */
+    .detection-panel-container, .speaker-panel-container, .convo-panel-container, .training-panel-container {
+      display: none;
+    }
+    .detection-panel-container.active, .speaker-panel-container.active, .convo-panel-container.active, .training-panel-container.active {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* Visually Impaired Display Card & Equalizer Styles */
+    .visually-impaired-card {
+      display: none;
+      background: #000000;
+      border: 3px solid #ffff00;
+      border-radius: 20px;
+      padding: 2rem;
+      color: #ffff00;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      min-height: 380px;
+      gap: 1.5rem;
+      box-shadow: 0 12px 36px rgba(0,0,0,0.8);
+      position: relative;
+    }
+    .visually-impaired-card.visible {
+      display: flex;
+    }
+    .visually-impaired-card.theme-neon {
+      background: #030712;
+      border-color: #00f0ff;
+      color: #00f0ff;
+    }
+    .visually-impaired-card.theme-white {
+      background: #050505;
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+
+    .vi-transcript-text {
+      font-family: var(--font-display);
+      font-size: 3.5rem;
+      font-weight: 900;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+    .vi-transcript-text.size-large { font-size: 2.75rem; }
+    .vi-transcript-text.size-ultra { font-size: 4.5rem; }
+
+    .vi-placeholder {
+      opacity: 0.5;
+      font-size: 2.5rem;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+    }
+
+    .soundwave-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 35px;
+    }
+    .soundwave-box span {
+      display: block;
+      width: 6px;
+      height: 100%;
+      background-color: currentColor;
+      border-radius: 3px;
+      animation: wave-bar 1.2s ease-in-out infinite alternate;
+    }
+    .soundwave-box span:nth-child(1) { animation-delay: 0.1s; }
+    .soundwave-box span:nth-child(2) { animation-delay: 0.3s; }
+    .soundwave-box span:nth-child(3) { animation-delay: 0.2s; }
+    .soundwave-box span:nth-child(4) { animation-delay: 0.4s; }
+    .soundwave-box span:nth-child(5) { animation-delay: 0.15s; }
+    @keyframes wave-bar { 0% { height: 15%; } 100% { height: 100%; } }
+
+    /* Conversation Stream Box */
+    .convo-stream-card {
+      display: none;
+      background: var(--bg-surface-glass);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 1.5rem;
+      flex-direction: column;
+      gap: 1rem;
+      min-height: 380px;
+      max-height: 500px;
+      overflow-y: auto;
+    }
+    .convo-stream-card.visible { display: flex; }
+
+    .convo-bubble {
+      padding: 1rem 1.25rem;
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      max-width: 85%;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .convo-bubble.deaf {
+      align-self: flex-start;
+      background: #1e3a8a;
+      border: 1px solid #3b82f6;
+      color: #ffffff;
+    }
+    .convo-bubble.blind {
+      align-self: flex-end;
+      background: #78350f;
+      border: 1px solid #f59e0b;
+      color: #ffff00;
+    }
+    .convo-bubble .bubble-sender {
+      font-size: 0.75rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      opacity: 0.85;
+    }
+    .convo-bubble .bubble-text {
+      font-size: 1.75rem;
+      font-weight: 900;
+      line-height: 1.2;
+    }
+
+    /* Common Button Styles */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.25rem;
+      border-radius: 10px;
+      font-family: var(--font-body);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition-smooth);
+      border: 1px solid transparent;
+      outline: none;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent-indigo) 0%, #4f46e5 100%);
+      color: var(--text-primary);
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(99, 102, 241, 0.35);
+    }
+
+    .btn-accent {
+      background: linear-gradient(135deg, var(--accent-cyan) 0%, #06b6d4 100%);
+      color: #060913;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 242, 254, 0.2);
+    }
+
+    .btn-accent:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(0, 242, 254, 0.4);
+    }
+
+    .btn-accent:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: var(--border-color);
+      color: var(--text-primary);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255,255,255,0.2);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: #f87171;
+    }
+
+    .btn-danger:hover {
+      background: rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-square {
+      padding: 0.75rem;
+      border-radius: 10px;
+    }
+
+    .btn-sm {
+      padding: 0.4rem 0.75rem;
+      font-size: 0.8rem;
+      border-radius: 8px;
+    }
+
+    /* Controls form layout */
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .control-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+    }
+
+    .form-input, .form-select {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-color);
+      color: var(--text-primary);
+      padding: 0.75rem 1rem;
+      border-radius: 10px;
+      font-family: var(--font-body);
+      font-size: 0.95rem;
+      width: 100%;
+      outline: none;
+      transition: var(--transition-smooth);
+    }
+
+    .form-input:focus, .form-select:focus {
+      border-color: var(--accent-cyan);
+      background: rgba(255, 255, 255, 0.07);
+    }
+
+    .form-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    /* Dynamic Training Section Panel */
+    .training-panel-container {
+      display: none;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .training-panel-container.active {
+      display: flex;
+    }
+
+    /* Dynamic Detection Section Panel */
+    .detection-panel-container {
+      display: none;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .detection-panel-container.active {
+      display: flex;
+    }
+
+    /* Info tips alert */
+    .info-alert {
+      background: rgba(99, 102, 241, 0.08);
+      border: 1px dashed rgba(99, 102, 241, 0.3);
+      padding: 0.85rem;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .info-alert i {
+      color: var(--accent-indigo);
+      font-size: 1rem;
+      margin-top: 0.1rem;
+    }
+
+    /* Trained signs table / inventory list */
+    .signs-list-card {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .signs-table-container {
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.15);
+    }
+
+    .signs-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      text-align: left;
+    }
+
+    .signs-table th {
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0.65rem 0.85rem;
+      color: var(--text-muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+    }
+
+    .signs-table td {
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+      padding: 0.65rem 0.85rem;
+      vertical-align: middle;
+    }
+
+    .signs-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .signs-table tr:hover {
+      background: rgba(255, 255, 255, 0.01);
+    }
+
+    .sign-badge {
+      font-family: var(--font-display);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .sample-count-pill {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-color);
+      padding: 0.15rem 0.45rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      display: inline-block;
+    }
+
+    .sample-count-pill.preset {
+      color: var(--accent-indigo);
+      border-color: rgba(99, 102, 241, 0.3);
+      background: rgba(99, 102, 241, 0.08);
+    }
+
+    .sample-count-pill.user-trained {
+      color: var(--accent-cyan);
+      border-color: rgba(0, 242, 254, 0.3);
+      background: rgba(0, 242, 254, 0.08);
+    }
+
+    .empty-state {
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+
+    .empty-state i {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+      display: block;
+    }
+
+    /* Capture statistics bar */
+    .capture-progress-container {
+      display: none;
+      flex-direction: column;
+      gap: 0.35rem;
+      background: rgba(0,0,0,0.25);
+      border: 1px solid var(--border-color);
+      padding: 0.85rem;
+      border-radius: 10px;
+      animation: slide-down 0.25s ease-out;
+    }
+
+    .capture-progress-container.visible {
+      display: flex;
+    }
+
+    @keyframes slide-down {
+      0% { transform: translateY(-5px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+    }
+
+    .progress-track {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-indigo), var(--accent-cyan));
+      border-radius: 4px;
+      transition: width 0.1s ease;
+    }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+
+    /* Instructions / Help note in footer */
+    .app-instructions {
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 0 2rem 2rem 2rem;
+    }
+
+    .instructions-card {
+      background: var(--bg-surface-glass);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 1.5rem 2rem;
+    }
+
+    .instructions-title {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.1rem;
+      margin-bottom: 0.75rem;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .instructions-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .inst-step {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .inst-num {
+      background: rgba(0, 242, 254, 0.1);
+      border: 1px solid rgba(0, 242, 254, 0.3);
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 0.9rem;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+
+    .inst-text {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .inst-text strong {
+      color: var(--text-primary);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header class="app-header">
+    <div class="brand-container">
+      <i class="fa-solid fa-hands-asl-interpreting brand-icon"></i>
+      <h1 class="brand-title">SignBridge</h1>
+      <span class="brand-tag">v1.0.0</span>
+    </div>
+    
+    <div class="status-bar">
+      <div class="status-item">
+        <div class="status-dot offline" id="system-status-dot"></div>
+        <span id="system-status-text">Camera Stopped</span>
+      </div>
+      <div class="status-item">
+        <i class="fa-solid fa-microchip"></i>
+        <span>KNN Classifier (k=5)</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Grid Workspace -->
+  <main class="dashboard-container">
+    
+    <!-- Left column: Video Feed panel and sentence board -->
+    <section class="feed-section">
+      
+      <!-- Sentence accumulator above video -->
+      <div class="sentence-buffer-card">
+        <div class="sentence-left">
+          <span class="sentence-label">Sentence Buffer</span>
+          <div class="sentence-content" id="sentence-container">
+            <span class="text-muted" style="font-size: 0.95rem; font-style: italic; font-weight: 400;" id="sentence-empty">No signs confirmed yet. Hold a gesture to translate.</span>
+          </div>
+        </div>
+        <div class="sentence-actions">
+          <button class="btn btn-secondary btn-square" id="btn-speak-sentence" title="Speak full sentence" disabled>
+            <i class="fa-solid fa-volume-high"></i>
+          </button>
+          <button class="btn btn-danger btn-square" id="btn-clear-sentence" title="Clear sentence" disabled>
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Rounded Video Card wrapper with canvas overlay -->
+      <div class="video-feed-card" id="video-card">
+        <!-- Live camera output element -->
+        <video class="video-element" id="webcam-feed" autoplay playsinline muted></video>
+        
+        <!-- Skeleton mesh draw overlay -->
+        <canvas class="overlay-canvas" id="canvas-overlay"></canvas>
+        
+        <!-- Camera off placeholder -->
+        <div class="camera-placeholder" id="camera-placeholder">
+          <div class="placeholder-icon">
+            <i class="fa-solid fa-video-slash"></i>
+          </div>
+          <h2 class="placeholder-title" id="camera-placeholder-title">Webcam Stream Offline</h2>
+          <p class="placeholder-desc" id="camera-placeholder-desc">Please grant camera permissions and start the camera from the control dashboard to activate live landmark extraction.</p>
+          <button class="btn btn-primary" id="btn-start-camera-placeholder">
+            <i class="fa-solid fa-video"></i> Start Camera Feed
+          </button>
+        </div>
+
+        <!-- Training mode countdown HUD -->
+        <div class="countdown-overlay" id="countdown-overlay">
+          <span class="countdown-number" id="countdown-num">3</span>
+          <span class="countdown-text" id="countdown-label">Prepare Gesture</span>
+        </div>
+
+        <!-- Training capture flash animation helper -->
+        <div class="flash-overlay" id="flash-overlay"></div>
+
+        <!-- Floating subtitle captions -->
+        <div class="caption-bar" id="caption-bar">
+          <div class="caption-content">
+            <span class="caption-prefix">Detected</span>
+            <span class="caption-text" id="caption-label">HELLO</span>
+          </div>
+          <div class="confidence-meter-container">
+            <div class="confidence-meta">
+              <span>Confidence</span>
+              <span id="confidence-percentage">75%</span>
+            </div>
+            <div class="confidence-track">
+              <div class="confidence-bar" id="confidence-bar"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISUALLY IMPAIRED HIGH-CONTRAST DISPLAY CARD -->
+      <div class="visually-impaired-card" id="vi-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 0.85rem; font-weight: 800; text-transform: uppercase;">
+          <span>🎤 VISUALLY IMPAIRED VOICE OUTPUT</span>
+          <span id="vi-status-badge">TAP SCREEN TO SPEAK</span>
+        </div>
+
+        <div id="vi-soundwave" class="soundwave-box" style="display: none;">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+
+        <div id="vi-text-display">
+          <p class="vi-placeholder" id="vi-placeholder-text">SPOKEN TEXT WILL DISPLAY HERE</p>
+          <h1 class="vi-transcript-text" id="vi-transcript-text" style="display: none;"></h1>
+        </div>
+
+        <div style="display: flex; gap: 1rem; width: 100%; margin-top: auto;">
+          <button class="btn btn-primary" id="btn-vi-mic" style="flex: 2; padding: 1rem; font-size: 1.1rem; font-weight: 900; background: #ffff00; color: #000000; border: none;">
+            <i class="fa-solid fa-microphone"></i> TAP TO SPEAK
+          </button>
+          <button class="btn btn-secondary" id="btn-vi-read" style="flex: 1; padding: 1rem; font-weight: 800;">
+            <i class="fa-solid fa-volume-high"></i> READ
+          </button>
+          <button class="btn btn-danger" id="btn-vi-clear" style="padding: 1rem;">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- BI-DIRECTIONAL CONVERSATION STREAM CARD -->
+      <div class="convo-stream-card" id="convo-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--accent-cyan);">
+            <i class="fa-solid fa-comments"></i> TWO-WAY COMMUNICATION FEED
+          </h3>
+          <button class="btn btn-secondary btn-sm" id="btn-convo-clear">Clear Feed</button>
+        </div>
+
+        <div id="convo-messages-list" style="display: flex; flex-direction: column; gap: 1rem; overflow-y: auto; flex: 1;">
+          <div className="convo-bubble system" style="background: rgba(255,255,255,0.05); padding: 0.85rem; border-radius: 10px; font-size: 0.85rem; color: var(--text-muted); text-align: center;">
+            SignBridge Bi-Directional Bridge active. Deaf user signs to trigger voice out loud; Visually Impaired user speaks to generate text.
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Right column: Controls dashboard -->
+    <section class="side-panel">
+      
+      <!-- Panel 1: Mode & Core camera controls -->
+      <div class="glass-card">
+        <h2 class="card-title">
+          <i class="fa-solid fa-sliders"></i> System Controller
+        </h2>
+        
+        <!-- Segmented Tab: 4 Modes -->
+        <div class="mode-tab-bar" id="mode-tab-bar">
+          <div class="tab-slider"></div>
+          <button class="mode-tab active" id="tab-detect" title="Sign Language to Voice">
+            <i class="fa-solid fa-hand"></i> Signer
+          </button>
+          <button class="mode-tab" id="tab-speaker" title="Speech to Large High-Contrast Text">
+            <i class="fa-solid fa-microphone"></i> Blind
+          </button>
+          <button class="mode-tab" id="tab-convo" title="Two-Way Deaf & Blind Bridge">
+            <i class="fa-solid fa-comments"></i> 2-Way
+          </button>
+          <button class="mode-tab" id="tab-train" title="Record Custom Signs">
+            <i class="fa-solid fa-graduation-cap"></i> Train
+          </button>
+        </div>
+
+        <!-- Camera Device selector dropdown -->
+        <div class="control-group">
+          <label class="control-label" for="camera-select">Video Input Source</label>
+          <select class="form-select" id="camera-select">
+            <option value="">Detecting cameras...</option>
+          </select>
+        </div>
+
+        <!-- Camera toggles -->
+        <div class="action-row">
+          <button class="btn btn-primary" id="btn-toggle-camera">
+            <i class="fa-solid fa-video"></i> Start Feed
+          </button>
+          <button class="btn btn-secondary" id="btn-toggle-speech" title="Voice Guidance">
+            <i class="fa-solid fa-volume-high"></i> Voice: ON
+          </button>
+        </div>
+      </div>
+
+      <!-- Panel 2: Mode-dependent configurations -->
+      <div class="glass-card">
+        
+        <!-- DETECT MODE CONFIGURATION -->
+        <div class="detection-panel-container active" id="panel-detect">
+          <h2 class="card-title">
+            <i class="fa-solid fa-radar"></i> Signer Translation Engine
+          </h2>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
+            Translates Deaf/Mute user's hand signs into real-time text and speech output.
+          </p>
+          <div class="info-alert">
+            <i class="fa-solid fa-circle-info"></i>
+            <div>
+              <strong>Pro-tip:</strong> Hold your hand clearly in the frame. Move gestures steadily to verify signs.
+            </div>
+          </div>
+        </div>
+
+        <!-- VISUALLY IMPAIRED / SPEAKER MODE CONFIGURATION -->
+        <div class="speaker-panel-container" id="panel-speaker">
+          <h2 class="card-title">
+            <i class="fa-solid fa-eye-slash"></i> Visually Impaired Voice Engine
+          </h2>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
+            Converts Visually Impaired user's spoken words into large, high-contrast text with haptic vibration alerts.
+          </p>
+
+          <div class="control-group">
+            <label class="control-label" for="select-vi-theme">High-Contrast Theme</label>
+            <select class="form-select" id="select-vi-theme">
+              <option value="yellow">Yellow on Black</option>
+              <option value="neon">Neon Cyan on Dark</option>
+              <option value="white">White on Black</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label" for="select-vi-size">Text Size</label>
+            <select class="form-select" id="select-vi-size">
+              <option value="massive">Massive (Default)</option>
+              <option value="large">Large</option>
+              <option value="ultra">Ultra (Huge)</option>
+            </select>
+          </div>
+
+          <div class="info-alert">
+            <i class="fa-solid fa-circle-info"></i>
+            <div>
+              <strong>Voice Commands:</strong> Say <em>"CLEAR"</em>, <em>"REPEAT"</em>, or <em>"HOME"</em> for hands-free operation.
+            </div>
+          </div>
+        </div>
+
+        <!-- BI-DIRECTIONAL CONVERSATION MODE CONFIGURATION -->
+        <div class="convo-panel-container" id="panel-convo">
+          <h2 class="card-title">
+            <i class="fa-solid fa-comments"></i> 2-Way Real-Time Bridge
+          </h2>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
+            Seamless communication: Signed gestures speak out loud for Blind users; Spoken words display as large text for Deaf users.
+          </p>
+          
+          <button class="btn btn-primary" id="btn-convo-mic" style="padding: 1rem; width: 100%; font-weight: 800;">
+            <i class="fa-solid fa-microphone"></i> TAP TO SPEAK AS BLIND USER
+          </button>
+
+          <div class="info-alert">
+            <i class="fa-solid fa-circle-info"></i>
+            <div>
+              <strong>Automatic TTS:</strong> When the Deaf user signs, SignBridge speaks the sign aloud automatically!
+            </div>
+          </div>
+        </div>
+
+        <!-- TRAINING MODE CONFIGURATION -->
+        <div class="training-panel-container" id="panel-train">
+          <h2 class="card-title">
+            <i class="fa-solid fa-hand-fist"></i> Record Gestures
+          </h2>
+          
+          <div class="control-group">
+            <label class="control-label" for="train-sign-label">Gesture Sign Name</label>
+            <input type="text" class="form-input" id="train-sign-label" placeholder="e.g. YES, THANK YOU, HELP" value="">
+          </div>
+
+          <button class="btn btn-accent" id="btn-start-training" disabled>
+            <i class="fa-solid fa-record-vinyl"></i> Record 20 Samples
+          </button>
+
+          <!-- Training capture feedback -->
+          <div class="capture-progress-container" id="capture-progress-container">
+            <div class="progress-meta">
+              <span id="capture-status-text">Ready to record...</span>
+              <strong id="capture-ratio">0 / 20</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="capture-progress-fill"></div>
+            </div>
+          </div>
+
+          <div class="info-alert">
+            <i class="fa-solid fa-circle-info"></i>
+            <div>
+              A 3-second countdown will start. The app will record 20 frames of your hand (1 sample every 100ms) and extract the shape vectors. Keep your hand steady and rotate it slightly.
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Panel 3: Dataset Inventory -->
+      <div class="glass-card signs-list-card">
+        <h2 class="card-title">
+          <i class="fa-solid fa-database"></i> Sign Vocabulary
+        </h2>
+        
+        <div class="signs-table-container">
+          <table class="signs-table">
+            <thead>
+              <tr>
+                <th>Sign Name</th>
+                <th>Sample Count</th>
+                <th style="text-align: right;">Delete</th>
+              </tr>
+            </thead>
+            <tbody id="signs-table-body">
+              <tr>
+                <td colspan="3" class="empty-state">
+                  <i class="fa-solid fa-triangle-exclamation"></i>
+                  Loading vocabulary...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Management Buttons -->
+        <div class="action-row">
+          <button class="btn btn-secondary btn-sm" id="btn-export-db" title="Download training set">
+            <i class="fa-solid fa-download"></i> Export JSON
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btn-import-db-trigger" title="Upload training set">
+            <i class="fa-solid fa-upload"></i> Import JSON
+          </button>
+          <input type="file" id="import-db-file" style="display: none;" accept=".json">
+        </div>
+        
+        <button class="btn btn-danger btn-sm" id="btn-clear-db">
+          <i class="fa-solid fa-arrows-rotate"></i> Reset to Default Preset
+        </button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Instructional Footer explaining training -->
+  <footer class="app-instructions">
+    <div class="instructions-card">
+      <h3 class="instructions-title">
+        <i class="fa-solid fa-circle-question"></i> How to Train & Extend Vocabulary
+      </h3>
+      <div class="instructions-grid">
+        <div class="inst-step">
+          <span class="inst-num">1</span>
+          <p class="inst-text">
+            Switch to <strong>Train Mode</strong> in the Controller. Enter a descriptive sign name in the input box (e.g. <strong>"A"</strong>, <strong>"Help"</strong>, <strong>"Sorry"</strong>).
+          </p>
+        </div>
+        <div class="inst-step">
+          <span class="inst-num">2</span>
+          <p class="inst-text">
+            Ensure your hand is visible. Click <strong>"Record 20 Samples"</strong>. Hold your hand pose steadily. A 3-second visual and audio countdown will let you prepare.
+          </p>
+        </div>
+        <div class="inst-step">
+          <span class="inst-num">3</span>
+          <p class="inst-text">
+            During recording (the screen flashes), slightly tilt or move your hand to capture <strong>various angles</strong>. The 20 samples are added to the active dataset instantly.
+          </p>
+        </div>
+        <div class="inst-step">
+          <span class="inst-num">4</span>
+          <p class="inst-text">
+            Switch back to <strong>Detect Mode</strong>. Your custom sign is immediately active! Export your database to save your custom lexicon file offline.
+          </p>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- App engine logic -->
+  <script>
+    // --- Global Configurations & State ---
+    let trainingData = [];
+    const HISTORY_SIZE = 8;
+    let predictionHistory = [];
+    let lastValidPredictionTime = 0;
+    const CAPTION_AUTO_CLEAR_MS = 2500;
+    
+    let activeMode = 'detect'; // 'detect' or 'train'
+    let isCameraActive = false;
+    let localStream = null;
+    let selectedDeviceId = "";
+    let isVoiceEnabled = true;
+    let confirmedSign = "";
+    let sentenceWords = [];
+
+    // Training Variables
+    let isRecordingSamples = false;
+    let captureInterval = null;
+    let trainingLabel = "";
+
+    // DOM Elements
+    const videoElement = document.getElementById('webcam-feed');
+    const canvasElement = document.getElementById('canvas-overlay');
+    const canvasCtx = canvasElement.getContext('2d');
+    
+    const systemDot = document.getElementById('system-status-dot');
+    const systemText = document.getElementById('system-status-text');
+    
+    const videoCard = document.getElementById('video-card');
+    const cameraPlaceholder = document.getElementById('camera-placeholder');
+    const btnStartCameraPlaceholder = document.getElementById('btn-start-camera-placeholder');
+    const btnToggleCamera = document.getElementById('btn-toggle-camera');
+    const cameraSelect = document.getElementById('camera-select');
+    
+    const modeTabBar = document.getElementById('mode-tab-bar');
+    const tabDetect = document.getElementById('tab-detect');
+    const tabTrain = document.getElementById('tab-train');
+    const panelDetect = document.getElementById('panel-detect');
+    const panelTrain = document.getElementById('panel-train');
+    
+    const trainSignInput = document.getElementById('train-sign-label');
+    const btnStartTraining = document.getElementById('btn-start-training');
+    const captureProgressContainer = document.getElementById('capture-progress-container');
+    const captureStatusText = document.getElementById('capture-status-text');
+    const captureRatio = document.getElementById('capture-ratio');
+    const captureProgressFill = document.getElementById('capture-progress-fill');
+    const countdownOverlay = document.getElementById('countdown-overlay');
+    const countdownNum = document.getElementById('countdown-num');
+    const countdownLabel = document.getElementById('countdown-label');
+    const flashOverlay = document.getElementById('flash-overlay');
+
+    const captionBar = document.getElementById('caption-bar');
+    const captionLabel = document.getElementById('caption-label');
+    const confidencePercentage = document.getElementById('confidence-percentage');
+    const confidenceBar = document.getElementById('confidence-bar');
+    
+    const sentenceContainer = document.getElementById('sentence-container');
+    const sentenceEmpty = document.getElementById('sentence-empty');
+    const btnSpeakSentence = document.getElementById('btn-speak-sentence');
+    const btnClearSentence = document.getElementById('btn-clear-sentence');
+    const btnToggleSpeech = document.getElementById('btn-toggle-speech');
+    
+    const signsTableBody = document.getElementById('signs-table-body');
+    const btnExportDb = document.getElementById('btn-export-db');
+    const btnImportDbTrigger = document.getElementById('btn-import-db-trigger');
+    const importDbFile = document.getElementById('import-db-file');
+    const btnClearDb = document.getElementById('btn-clear-db');
+
+    // Hand Wireframe Skeleton connection mapping
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],        // Thumb
+      [0, 5], [5, 6], [6, 7], [7, 8],        // Index
+      [5, 9], [9, 10], [10, 11], [11, 12],   // Middle
+      [9, 13], [13, 14], [14, 15], [15, 16], // Ring
+      [13, 17], [17, 18], [18, 19], [19, 20], // Pinky
+      [0, 17]                                // Palm base outer edge
+    ];
+
+    // --- Sound Synthesis Helpers (Web Audio API) ---
+    function playAudioTone(frequency, duration, type = 'sine') {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        const ctx = new AudioContextClass();
+        const osc = ctx.createOscillator();
+        const gainNode = ctx.createGain();
+        
+        osc.type = type;
+        osc.frequency.value = frequency;
+        
+        gainNode.gain.setValueAtTime(0.08, ctx.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+        
+        osc.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+      } catch (e) {
+        console.warn('Web Audio synthesis blocked or unavailable:', e);
+      }
+    }
+
+    function playCountdownBeep() {
+      playAudioTone(440, 0.12, 'sine');
+    }
+
+    function playCaptureChirp() {
+      playAudioTone(987.77, 0.04, 'triangle'); // High B5 click
+    }
+
+    function playSuccessChimes() {
+      playAudioTone(523.25, 0.08, 'sine'); // C5
+      setTimeout(() => playAudioTone(659.25, 0.08, 'sine'), 80); // E5
+      setTimeout(() => playAudioTone(783.99, 0.14, 'sine'), 160); // G5
+    }
+
+    // --- Synthetic Gesture Landmark Generator ---
+    // Mathematically constructs realistic 21-landmark coordinate spaces for common hands
+    function generateSyntheticHand(extendedFingers) {
+      const [thumb, index, middle, ring, pinky] = extendedFingers;
+      const landmarks = new Array(21);
+      
+      // Wrist Anchor Base
+      landmarks[0] = { x: 0.5, y: 0.85, z: 0.0 };
+      
+      // Thumb Joint Chain
+      landmarks[1] = { x: 0.41, y: 0.76, z: -0.02 };
+      if (thumb) {
+        // Extended outwards/upwards
+        landmarks[2] = { x: 0.33, y: 0.72, z: -0.05 };
+        landmarks[3] = { x: 0.26, y: 0.69, z: -0.07 };
+        landmarks[4] = { x: 0.20, y: 0.67, z: -0.08 };
+      } else {
+        // Folded tightly across palm
+        landmarks[2] = { x: 0.43, y: 0.74, z: 0.02 };
+        landmarks[3] = { x: 0.46, y: 0.73, z: 0.04 };
+        landmarks[4] = { x: 0.48, y: 0.72, z: 0.05 };
+      }
+      
+      // Index Finger
+      landmarks[5] = { x: 0.42, y: 0.62, z: 0.0 };
+      if (index) {
+        landmarks[6] = { x: 0.41, y: 0.49, z: -0.03 };
+        landmarks[7] = { x: 0.40, y: 0.40, z: -0.05 };
+        landmarks[8] = { x: 0.39, y: 0.31, z: -0.06 };
+      } else {
+        // Folded
+        landmarks[6] = { x: 0.43, y: 0.67, z: 0.03 };
+        landmarks[7] = { x: 0.45, y: 0.70, z: 0.05 };
+        landmarks[8] = { x: 0.44, y: 0.67, z: 0.04 };
+      }
+      
+      // Middle Finger
+      landmarks[9] = { x: 0.50, y: 0.60, z: 0.0 };
+      if (middle) {
+        landmarks[10] = { x: 0.50, y: 0.46, z: -0.03 };
+        landmarks[11] = { x: 0.50, y: 0.36, z: -0.05 };
+        landmarks[12] = { x: 0.50, y: 0.26, z: -0.06 };
+      } else {
+        // Folded
+        landmarks[10] = { x: 0.50, y: 0.66, z: 0.03 };
+        landmarks[11] = { x: 0.50, y: 0.69, z: 0.05 };
+        landmarks[12] = { x: 0.50, y: 0.66, z: 0.04 };
+      }
+      
+      // Ring Finger
+      landmarks[13] = { x: 0.58, y: 0.61, z: 0.0 };
+      if (ring) {
+        landmarks[14] = { x: 0.59, y: 0.48, z: -0.03 };
+        landmarks[15] = { x: 0.60, y: 0.38, z: -0.05 };
+        landmarks[16] = { x: 0.61, y: 0.29, z: -0.06 };
+      } else {
+        // Folded
+        landmarks[14] = { x: 0.57, y: 0.67, z: 0.03 };
+        landmarks[15] = { x: 0.56, y: 0.70, z: 0.05 };
+        landmarks[16] = { x: 0.56, y: 0.67, z: 0.04 };
+      }
+      
+      // Pinky Finger
+      landmarks[17] = { x: 0.65, y: 0.64, z: 0.0 };
+      if (pinky) {
+        landmarks[18] = { x: 0.67, y: 0.53, z: -0.03 };
+        landmarks[19] = { x: 0.69, y: 0.45, z: -0.05 };
+        landmarks[20] = { x: 0.70, y: 0.37, z: -0.06 };
+      } else {
+        // Folded
+        landmarks[18] = { x: 0.63, y: 0.69, z: 0.03 };
+        landmarks[19] = { x: 0.62, y: 0.72, z: 0.05 };
+        landmarks[20] = { x: 0.62, y: 0.69, z: 0.04 };
+      }
+      
+      return landmarks;
+    }
+
+    // Normalizes coordinate points for scale-invariance & translation-invariance relative to wrist
+    function getNormalizedFeatures(landmarks) {
+      if (!landmarks || landmarks.length < 21) return new Array(63).fill(0);
+      
+      const wrist = landmarks[0];
+      const mcpMiddle = landmarks[9]; // Middle finger MCP joint
+      
+      // Calculate scale factor: Euclidean distance from Wrist(0) to MiddleMCP(9)
+      const dx = mcpMiddle.x - wrist.x;
+      const dy = mcpMiddle.y - wrist.y;
+      const dz = mcpMiddle.z - wrist.z;
+      const scale = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.001; // Avoid division by zero
+      
+      const features = [];
+      for (let i = 0; i < 21; i++) {
+        const pt = landmarks[i];
+        // Translate relative to wrist (wrist becomes origin 0,0,0) and scale
+        features.push((pt.x - wrist.x) / scale);
+        features.push((pt.y - wrist.y) / scale);
+        features.push((pt.z - wrist.z) / scale);
+      }
+      return features;
+    }
+
+    // Creates noisy variations of the synthetic hand layout to act as default training samples
+    function createNoisySamples(label, fingerConfig, count = 20) {
+      const samples = [];
+      for (let s = 0; s < count; s++) {
+        const baseHand = generateSyntheticHand(fingerConfig);
+        
+        // Add random displacement noise to mimic natural variation
+        const noisyHand = baseHand.map((pt, idx) => {
+          // Wrist holds 0 noise, child nodes get slightly more jitter
+          const noiseFactor = idx === 0 ? 0.0 : 0.015;
+          return {
+            x: pt.x + (Math.random() - 0.5) * noiseFactor,
+            y: pt.y + (Math.random() - 0.5) * noiseFactor,
+            z: pt.z + (Math.random() - 0.5) * noiseFactor
+          };
+        });
+        
+        const normFeatures = getNormalizedFeatures(noisyHand);
+        samples.push({
+          label: label,
+          features: normFeatures,
+          isPreset: true
+        });
+      }
+      return samples;
+    }
+
+    // Generates the initial preset vocabulary
+    function loadDefaultDataset() {
+      let dataset = [];
+      const presets = [
+        { label: 'HELLO', config: [true, true, true, true, true] },      // All open
+        { label: 'YES', config: [false, false, false, false, false] },   // Fist (fist nod)
+        { label: 'NO', config: [false, true, true, false, false] },      // V sign (no snap)
+        { label: 'HELP', config: [true, false, false, false, false] },    // Thumbs up
+        { label: 'I LOVE YOU', config: [true, true, false, false, true] } // Thumb, Index, Pinky
+      ];
+
+      presets.forEach(p => {
+        const samples = createNoisySamples(p.label, p.config, 20);
+        dataset = dataset.concat(samples);
+      });
+      
+      return dataset;
+    }
+
+    // --- LocalStorage DB Management ---
+    function initDatabase() {
+      const stored = localStorage.getItem('signbridge_db');
+      if (stored) {
+        try {
+          trainingData = JSON.parse(stored);
+        } catch (e) {
+          console.error('Failed to parse localStorage db. Overwriting with defaults.', e);
+          trainingData = loadDefaultDataset();
+          saveDatabase();
+        }
+      } else {
+        trainingData = loadDefaultDataset();
+        saveDatabase();
+      }
+      refreshSignsTable();
+    }
+
+    // Save active database
+    function saveDatabase() {
+      localStorage.setItem('signbridge_db', JSON.stringify(trainingData));
+    }
+
+    // --- UI Data Table Renderer ---
+    function refreshSignsTable() {
+      // Aggregate sample counts by label
+      const countMap = {};
+      const presetMap = {};
+      
+      trainingData.forEach(sample => {
+        countMap[sample.label] = (countMap[sample.label] || 0) + 1;
+        if (sample.isPreset) {
+          presetMap[sample.label] = true;
+        }
+      });
+      
+      const labels = Object.keys(countMap).sort();
+      
+      if (labels.length === 0) {
+        signsTableBody.innerHTML = `
+          <tr>
+            <td colspan="3" class="empty-state">
+              <i class="fa-solid fa-folder-open"></i>
+              No training samples available. Switch to Train Mode to record signs.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+      
+      signsTableBody.innerHTML = '';
+      labels.forEach(label => {
+        const isPreset = presetMap[label] || false;
+        const count = countMap[label];
+        const row = document.createElement('tr');
+        
+        row.innerHTML = `
+          <td><span class="sign-badge">${escapeHtml(label)}</span></td>
+          <td>
+            <span class="sample-count-pill ${isPreset ? 'preset' : 'user-trained'}">
+              ${count} ${isPreset ? 'Preset' : 'Samples'}
+            </span>
+          </td>
+          <td style="text-align: right;">
+            <button class="btn btn-danger btn-square btn-sm btn-delete-sign" data-label="${escapeHtml(label)}" title="Delete gesture label">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </td>
+        `;
+        signsTableBody.appendChild(row);
+      });
+
+      // Hook delete buttons
+      document.querySelectorAll('.btn-delete-sign').forEach(btn => {
+        btn.addEventListener('click', function() {
+          const targetLabel = this.getAttribute('data-label');
+          if (confirm(`Are you sure you want to delete all samples for "${targetLabel}"?`)) {
+            trainingData = trainingData.filter(sample => sample.label !== targetLabel);
+            saveDatabase();
+            refreshSignsTable();
+            checkTrainingButtonState();
+          }
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+    }
+
+    // --- KNN Classification Engine (k=5) ---
+    function classifyKNN(liveFeatures, k = 5) {
+      if (trainingData.length === 0) {
+        return { label: 'NO VOCABULARY', confidence: 0, distance: 999 };
+      }
+
+      // 1. Calculate distances to all training vectors
+      const scoredSamples = trainingData.map(sample => {
+        let sumSq = 0;
+        // 63 features
+        for (let i = 0; i < 63; i++) {
+          const diff = liveFeatures[i] - sample.features[i];
+          sumSq += diff * diff;
+        }
+        return {
+          label: sample.label,
+          distance: Math.sqrt(sumSq)
+        };
+      });
+
+      // 2. Sort by distance ascending
+      scoredSamples.sort((a, b) => a.distance - b.distance);
+
+      // 3. Keep top k neighbors
+      const neighbors = scoredSamples.slice(0, Math.min(k, scoredSamples.length));
+
+      // 4. Vote tally
+      const votes = {};
+      let maxVotes = 0;
+      let winningLabel = '';
+      
+      neighbors.forEach(n => {
+        votes[n.label] = (votes[n.label] || 0) + 1;
+        if (votes[n.label] > maxVotes) {
+          maxVotes = votes[n.label];
+          winningLabel = n.label;
+        }
+      });
+
+      // Calculate confidence as ratio of majority voters
+      const confidence = maxVotes / neighbors.length;
+      
+      // Calculate mean distance of winning label voters to identify outlier "Unknown" gestures
+      const winningVoters = neighbors.filter(n => n.label === winningLabel);
+      const avgDistance = winningVoters.reduce((sum, n) => sum + n.distance, 0) / winningVoters.length;
+
+      // An outlier distance threshold (higher value = more forgiving, lower value = stricter shape alignment)
+      // Since normalizer is scale invariant, values are relative. A threshold of ~2.8 works well.
+      const REJECTION_THRESHOLD = 2.8;
+      
+      if (avgDistance > REJECTION_THRESHOLD) {
+        return { label: 'UNKNOWN SIGN', confidence: 0, distance: avgDistance };
+      }
+
+      return {
+        label: winningLabel,
+        confidence: confidence,
+        distance: avgDistance
+      };
+    }
+
+    // --- Webcam Capture Setup & Selection ---
+    async function enumerateCameras() {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        
+        cameraSelect.innerHTML = '';
+        if (videoDevices.length === 0) {
+          cameraSelect.innerHTML = '<option value="">No cameras found</option>';
+          return;
+        }
+
+        videoDevices.forEach((device, index) => {
+          const opt = document.createElement('option');
+          opt.value = device.deviceId;
+          opt.textContent = device.label || `Camera ${index + 1}`;
+          cameraSelect.appendChild(opt);
+        });
+
+        // Set default device
+        selectedDeviceId = cameraSelect.value;
+      } catch (e) {
+        console.error('Error enumerating cameras:', e);
+        cameraSelect.innerHTML = '<option value="">Permission denied</option>';
+      }
+    }
+
+    async function toggleCamera() {
+      if (isCameraActive) {
+        stopCameraFeed();
+      } else {
+        await startCameraFeed();
+      }
+    }
+
+    async function startCameraFeed() {
+      stopCameraFeed();
+      
+      const constraints = {
+        audio: false,
+        video: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true
+      };
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia(constraints);
+        videoElement.srcObject = localStream;
+        
+        // Wait until dimensions load
+        await new Promise((resolve) => {
+          videoElement.onloadedmetadata = () => {
+            resolve();
+          };
+        });
+        
+        // Match canvas dimensions to the video
+        adjustCanvasSize();
+        
+        isCameraActive = true;
+        btnToggleCamera.innerHTML = '<i class="fa-solid fa-video-slash"></i> Stop Feed';
+        btnToggleCamera.className = "btn btn-danger";
+        cameraPlaceholder.style.display = 'none';
+        
+        updateStatusIndicator('scanning');
+        
+        // Trigger MediaPipe loop
+        startDetectionLoop();
+      } catch (err) {
+        console.error('Camera access failed:', err);
+        stopCameraFeed();
+        showCameraError(err);
+      }
+    }
+
+    function stopCameraFeed() {
+      isCameraActive = false;
+      resetCameraPlaceholder();
+      
+      if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+      }
+      
+      videoElement.srcObject = null;
+      btnToggleCamera.innerHTML = '<i class="fa-solid fa-video"></i> Start Feed';
+      btnToggleCamera.className = "btn btn-primary";
+      cameraPlaceholder.style.display = 'flex';
+      
+      // Clear overlay canvas
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      
+      updateStatusIndicator('offline');
+      hideCaptionBar();
+    }
+
+    function showCameraError(err) {
+      const placeholderTitle = document.getElementById('camera-placeholder-title');
+      const placeholderDesc = document.getElementById('camera-placeholder-desc');
+      const placeholderIcon = document.querySelector('.camera-placeholder .placeholder-icon i');
+      
+      if (placeholderIcon) {
+        placeholderIcon.className = "fa-solid fa-circle-exclamation";
+        placeholderIcon.style.color = "var(--accent-red)";
+      }
+      if (placeholderTitle) {
+        placeholderTitle.textContent = "Camera Connection Failed";
+      }
+      
+      let errorMsg = err.message || "";
+      if (placeholderDesc) {
+        if (err.name === 'NotReadableError' || errorMsg.includes('Device in use') || errorMsg.includes('Could not start video source')) {
+          placeholderDesc.innerHTML = `<strong>Error (NotReadableError): Camera is currently locked by another application.</strong><br><br>Please close any other programs (such as Zoom, Teams, Skype, or other browser tabs) that might be using your webcam, and try starting the feed again.`;
+        } else if (err.name === 'NotAllowedError' || errorMsg.includes('Permission denied')) {
+          placeholderDesc.innerHTML = `<strong>Error (NotAllowedError): Webcam permission denied.</strong><br><br>Please click the camera icon in your browser address bar and grant access permission for this site.`;
+        } else if (err.name === 'NotFoundError' || errorMsg.includes('Device not found')) {
+          placeholderDesc.innerHTML = `<strong>Error (NotFoundError): No webcam hardware detected.</strong><br><br>Please check that your camera is plugged in and recognized by your operating system.`;
+        } else {
+          placeholderDesc.innerHTML = `<strong>Error (${escapeHtml(err.name || 'UnknownError')}):</strong> ${escapeHtml(errorMsg)}<br><br>Please double check browser settings and webcam connections.`;
+        }
+      }
+    }
+
+    function resetCameraPlaceholder() {
+      const placeholderTitle = document.getElementById('camera-placeholder-title');
+      const placeholderDesc = document.getElementById('camera-placeholder-desc');
+      const placeholderIcon = document.querySelector('.camera-placeholder .placeholder-icon i');
+      
+      if (placeholderIcon) {
+        placeholderIcon.className = "fa-solid fa-video-slash";
+        placeholderIcon.style.color = "";
+      }
+      if (placeholderTitle) {
+        placeholderTitle.textContent = "Webcam Stream Offline";
+      }
+      if (placeholderDesc) {
+        placeholderDesc.textContent = "Please grant camera permissions and start the camera from the control dashboard to activate live landmark extraction.";
+      }
+    }
+
+    function adjustCanvasSize() {
+      if (videoElement.videoWidth) {
+        canvasElement.width = videoElement.videoWidth;
+        canvasElement.height = videoElement.videoHeight;
+      }
+    }
+
+    window.addEventListener('resize', adjustCanvasSize);
+
+    // --- Live Status Pulsing Dot Indicator ---
+    function updateStatusIndicator(state) {
+      systemDot.className = 'status-dot';
+      
+      if (state === 'offline') {
+        systemDot.classList.add('offline');
+        systemText.textContent = 'Camera Offline';
+        videoCard.className = "video-feed-card";
+      } else if (state === 'scanning') {
+        systemDot.classList.add('active-scanning');
+        systemText.textContent = 'Scanning...';
+        videoCard.className = "video-feed-card active-scanning";
+      } else if (state === 'detected') {
+        systemDot.classList.add('active-detected');
+        systemText.textContent = 'Hand Active';
+        videoCard.className = "video-feed-card active-detected";
+      }
+    }
+
+    // --- Web Speech API (Text To Speech) ---
+    function speakText(text) {
+      if (!isVoiceEnabled || !('speechSynthesis' in window)) return;
+      
+      // Interrupt preceding voices
+      window.speechSynthesis.cancel();
+      
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.05;
+      
+      // Try to load a natural English speaker
+      const voices = window.speechSynthesis.getVoices();
+      const preferred = voices.find(v => v.lang.startsWith('en') && v.name.includes('Google'));
+      if (preferred) {
+        utterance.voice = preferred;
+      }
+      
+      window.speechSynthesis.speak(utterance);
+    }
+
+    // --- Caption Subtitle UI Control ---
+    let captionClearTimer = null;
+    
+    function showCaptionText(label, confidenceVal) {
+      captionLabel.textContent = label;
+      
+      const confPct = Math.round(confidenceVal * 100);
+      confidencePercentage.textContent = `${confPct}%`;
+      confidenceBar.style.width = `${confPct}%`;
+      
+      captionBar.classList.add('visible');
+      lastValidPredictionTime = Date.now();
+      
+      // Reset auto-clear timer
+      if (captionClearTimer) clearTimeout(captionClearTimer);
+      
+      captionClearTimer = setTimeout(() => {
+        hideCaptionBar();
+      }, CAPTION_AUTO_CLEAR_MS);
+    }
+
+    function hideCaptionBar() {
+      captionBar.classList.remove('visible');
+    }
+
+    // --- Sentence Buffer Builder ---
+    function addToSentence(word) {
+      if (!word || word === 'UNKNOWN SIGN' || word === 'NO VOCABULARY') return;
+      
+      sentenceWords.push(word);
+      // Cap size to 12 words to keep buffer clean
+      if (sentenceWords.length > 12) sentenceWords.shift();
+      
+      renderSentence();
+      
+      // Haptics Trigger (vibrate device for 80ms)
+      if (navigator.vibrate) {
+        navigator.vibrate(80);
+      }
+    }
+
+    // Render running sentence
+    function renderSentence() {
+      if (sentenceWords.length === 0) {
+        sentenceEmpty.style.display = 'block';
+        btnSpeakSentence.disabled = true;
+        btnClearSentence.disabled = true;
+        // Clear children besides empty tag
+        const children = Array.from(sentenceContainer.children);
+        children.forEach(c => {
+          if (c.id !== 'sentence-empty') c.remove();
+        });
+      } else {
+        sentenceEmpty.style.display = 'none';
+        btnSpeakSentence.disabled = false;
+        btnClearSentence.disabled = false;
+        
+        // Re-draw word badges
+        const children = Array.from(sentenceContainer.children);
+        children.forEach(c => {
+          if (c.id !== 'sentence-empty') c.remove();
+        });
+        
+        sentenceWords.forEach(word => {
+          const badge = document.createElement('span');
+          badge.className = 'sentence-word';
+          badge.textContent = word;
+          sentenceContainer.appendChild(badge);
+        });
+
+        // Autoscroll sentence board to the right
+        sentenceContainer.scrollLeft = sentenceContainer.scrollWidth;
+      }
+    }
+
+    function speakSentence() {
+      if (sentenceWords.length === 0) return;
+      speakText(sentenceWords.join(' '));
+    }
+
+    function clearSentence() {
+      sentenceWords = [];
+      renderSentence();
+    }
+
+    // --- MediaPipe Hands Core Config ---
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.6
+    });
+
+    hands.onResults(onHandResults);
+
+    // Camera utility frame pipeline
+    let cameraFrameHelper = null;
+    
+    function startDetectionLoop() {
+      if (cameraFrameHelper) {
+        cameraFrameHelper.stop();
+        cameraFrameHelper = null;
+      }
+      
+      cameraFrameHelper = new Camera(videoElement, {
+        onFrame: async () => {
+          if (isCameraActive) {
+            try {
+              await hands.send({ image: videoElement });
+            } catch (e) {
+              console.error('Frame extraction failure:', e);
+            }
+          }
+        },
+        width: 640,
+        height: 480
+      });
+      
+      cameraFrameHelper.start();
+    }
+
+    // Custom Glowing Landmark Skeleton Overlay Renderer
+    function drawGlowingSkeleton(landmarks) {
+      canvasCtx.save();
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      
+      const w = canvasElement.width;
+      const h = canvasElement.height;
+
+      // 1. Draw glowing neon segment paths
+      canvasCtx.strokeStyle = 'rgba(0, 242, 254, 0.75)'; // Electric Cyan
+      canvasCtx.lineWidth = 4;
+      canvasCtx.shadowColor = 'rgba(0, 242, 254, 0.6)';
+      canvasCtx.shadowBlur = 12;
+      canvasCtx.lineCap = 'round';
+      canvasCtx.lineJoin = 'round';
+
+      for (const edge of HAND_CONNECTIONS) {
+        const startPt = landmarks[edge[0]];
+        const endPt = landmarks[edge[1]];
+        
+        if (startPt && endPt) {
+          canvasCtx.beginPath();
+          canvasCtx.moveTo(startPt.x * w, startPt.y * h);
+          canvasCtx.lineTo(endPt.x * w, endPt.y * h);
+          canvasCtx.stroke();
+        }
+      }
+
+      // 2. Draw circular joint nodes
+      for (let i = 0; i < 21; i++) {
+        const pt = landmarks[i];
+        if (!pt) continue;
+
+        let nodeColor = 'var(--accent-cyan)';
+        let nodeSize = 5;
+        let shadowColor = 'rgba(0, 242, 254, 0.8)';
+        
+        // Differentiate wrist anchor and finger tips
+        if (i === 0) {
+          // Wrist
+          nodeColor = '#ffffff';
+          nodeSize = 8;
+          shadowColor = '#ffffff';
+        } else if (i === 4 || i === 8 || i === 12 || i === 16 || i === 20) {
+          // Fingertips (glowing pink peaks)
+          nodeColor = 'var(--accent-pink)';
+          nodeSize = 6;
+          shadowColor = 'rgba(255, 0, 127, 0.9)';
+        }
+
+        canvasCtx.beginPath();
+        canvasCtx.arc(pt.x * w, pt.y * h, nodeSize, 0, 2 * Math.PI);
+        canvasCtx.fillStyle = nodeColor;
+        canvasCtx.shadowColor = shadowColor;
+        canvasCtx.shadowBlur = 15;
+        canvasCtx.fill();
+      }
+
+      canvasCtx.restore();
+    }
+
+    // --- Core MediaPipe Inference Event Callback ---
+    let frameSamplesCaptured = [];
+    
+    function onHandResults(results) {
+      // Check if a hand is present in the frame
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        updateStatusIndicator('detected');
+        
+        const landmarks = results.multiHandLandmarks[0];
+        
+        // Render custom glowing wireframe
+        drawGlowingSkeleton(landmarks);
+
+        // Normalize landmarks coordinates
+        const features = getNormalizedFeatures(landmarks);
+
+        // A. Handle Training Recording Mode
+        if (activeMode === 'train' && isRecordingSamples) {
+          // Record frame if visible
+          frameSamplesCaptured.push(features);
+          triggerFlashOverlay();
+          playCaptureChirp();
+          
+          const recordedCount = frameSamplesCaptured.length;
+          captureRatio.textContent = `${recordedCount} / 20`;
+          captureProgressFill.style.width = `${(recordedCount / 20) * 100}%`;
+          
+          if (recordedCount >= 20) {
+            finalizeTraining();
+          }
+        }
+        
+        // B. Handle Live Detection Mode
+        else if (activeMode === 'detect') {
+          const classification = classifyKNN(features, 5);
+          
+          // Add to temporal smoothing buffer to prevent jitter
+          predictionHistory.push(classification.label);
+          if (predictionHistory.length > HISTORY_SIZE) {
+            predictionHistory.shift();
+          }
+
+          evaluatePredictionHistory(classification.confidence);
+        }
+      } 
+      // No hand in view
+      else {
+        updateStatusIndicator('scanning');
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+        if (activeMode === 'detect') {
+          predictionHistory.push(''); // Register empty frame
+          if (predictionHistory.length > HISTORY_SIZE) {
+            predictionHistory.shift();
+          }
+          
+          // Clear confirmed sign if no hand seen for a while
+          if (Date.now() - lastValidPredictionTime > CAPTION_AUTO_CLEAR_MS) {
+            confirmedSign = "";
+          }
+        }
+      }
+    }
+
+    // --- Temporal Smoothing stability analyzer ---
+    function evaluatePredictionHistory(latestConfidence) {
+      // Find majority prediction in sliding buffer
+      const tally = {};
+      let topLabel = '';
+      let topCount = 0;
+
+      predictionHistory.forEach(lbl => {
+        if (!lbl) return; // Ignore empty frames
+        tally[lbl] = (tally[lbl] || 0) + 1;
+        if (tally[lbl] > topCount) {
+          topCount = tally[lbl];
+          topLabel = lbl;
+        }
+      });
+
+      // Majority rule: Must be present in at least 5 of the last 8 frames
+      const STABILITY_THRESHOLD = 5;
+      
+      if (topCount >= STABILITY_THRESHOLD && topLabel !== 'UNKNOWN SIGN' && topLabel !== 'NO VOCABULARY') {
+        showCaptionText(topLabel, latestConfidence);
+
+        // Check if sign has changed since last confirmation
+        if (topLabel !== confirmedSign) {
+          confirmedSign = topLabel;
+          addToSentence(topLabel);
+          speakText(topLabel);
+        }
+      }
+    }
+
+    // --- Gesture Training Procedure ---
+    function triggerFlashOverlay() {
+      flashOverlay.classList.add('active');
+      setTimeout(() => {
+        flashOverlay.classList.remove('active');
+      }, 100);
+    }
+
+    async function startTrainingSequence() {
+      if (isRecordingSamples) return;
+      
+      trainingLabel = trainSignInput.value.trim().toUpperCase();
+      if (!trainingLabel) {
+        alert('Please enter a gesture sign name before recording samples.');
+        trainSignInput.focus();
+        return;
+      }
+
+      if (!isCameraActive) {
+        alert('Please start the webcam feed before recording samples.');
+        return;
+      }
+
+      isRecordingSamples = true;
+      btnStartTraining.disabled = true;
+      btnStartTraining.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Initializing...';
+      
+      frameSamplesCaptured = [];
+      captureProgressContainer.classList.add('visible');
+      captureStatusText.textContent = "Readying...";
+      captureRatio.textContent = "0 / 20";
+      captureProgressFill.style.width = "0%";
+
+      // Start 3, 2, 1 Countdown overlay
+      countdownOverlay.classList.add('visible');
+      let count = 3;
+      countdownNum.textContent = count;
+      countdownLabel.textContent = "Get Hand Ready";
+      playCountdownBeep();
+
+      const timer = setInterval(() => {
+        count--;
+        if (count > 0) {
+          countdownNum.textContent = count;
+          playCountdownBeep();
+        } else {
+          clearInterval(timer);
+          countdownOverlay.classList.remove('visible');
+          
+          // Initiate frames recording interval
+          captureStatusText.textContent = "Recording hand vectors...";
+          // The frame capture handles inside the MediaPipe requestAnimationFrame callback (onHandResults)
+          // so we just flag the record stream state active.
+        }
+      }, 1000);
+    }
+
+    function finalizeTraining() {
+      isRecordingSamples = false;
+      
+      // Save recorded frames to vocabulary
+      const samples = frameSamplesCaptured.map(feat => {
+        return {
+          label: trainingLabel,
+          features: feat,
+          isPreset: false // Flagged as user-trained
+        };
+      });
+
+      trainingData = trainingData.concat(samples);
+      saveDatabase();
+      
+      playSuccessChimes();
+      captureStatusText.textContent = "Samples saved successfully!";
+      
+      setTimeout(() => {
+        captureProgressContainer.classList.remove('visible');
+        btnStartTraining.disabled = false;
+        btnStartTraining.innerHTML = '<i class="fa-solid fa-record-vinyl"></i> Record 20 Samples';
+      }, 2000);
+
+      refreshSignsTable();
+    }
+
+    // --- Visually Impaired & Bi-Directional Speech Recognition State ---
+    let speechRecognizer = null;
+    let isSpeechListening = false;
+    let viTranscriptText = '';
+
+    function triggerHapticFeedback(pattern = [60]) {
+      if (navigator.vibrate) {
+        try { navigator.vibrate(pattern); } catch (e) {}
+      }
+    }
+
+    function initSpeechRecognizer(onResultCallback, onEndCallback) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        alert('Web Speech Recognition API is not supported in this browser.');
+        return null;
+      }
+      const rec = new SpeechRecognition();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = 'en-US';
+
+      rec.onstart = () => {
+        isSpeechListening = true;
+        triggerHapticFeedback([60]);
+      };
+
+      rec.onresult = (evt) => {
+        let finalStr = '';
+        let interimStr = '';
+        for (let i = evt.resultIndex; i < evt.results.length; i++) {
+          const txt = evt.results[i][0].transcript;
+          if (evt.results[i].isFinal) finalStr += txt + ' ';
+          else interimStr += txt;
+        }
+
+        if (finalStr.trim()) {
+          const upper = finalStr.trim().toUpperCase();
+          if (upper === 'CLEAR') {
+            viTranscriptText = '';
+            document.getElementById('vi-transcript-text').textContent = '';
+            speakText('Cleared');
+            return;
+          } else if (upper === 'REPEAT' || upper === 'READ') {
+            speakText(viTranscriptText || 'No text recorded');
+            return;
+          }
+          viTranscriptText = viTranscriptText ? viTranscriptText + ' ' + upper : upper;
+          triggerHapticFeedback([100, 50, 100]);
+        }
+
+        if (onResultCallback) onResultCallback(viTranscriptText || interimStr.toUpperCase());
+      };
+
+      rec.onerror = (err) => {
+        console.warn('Speech Rec error:', err);
+        isSpeechListening = false;
+      };
+
+      rec.onend = () => {
+        isSpeechListening = false;
+        if (onEndCallback) onEndCallback();
+      };
+
+      return rec;
+    }
+
+    // --- Mode Tab Toggle Event ---
+    function setMode(mode) {
+      activeMode = mode;
+      predictionHistory = [];
+      
+      const tabDetect = document.getElementById('tab-detect');
+      const tabSpeaker = document.getElementById('tab-speaker');
+      const tabConvo = document.getElementById('tab-convo');
+      const tabTrain = document.getElementById('tab-train');
+
+      const panelDetect = document.getElementById('panel-detect');
+      const panelSpeaker = document.getElementById('panel-speaker');
+      const panelConvo = document.getElementById('panel-convo');
+      const panelTrain = document.getElementById('panel-train');
+
+      const videoCard = document.getElementById('video-card');
+      const viCard = document.getElementById('vi-card');
+      const convoCard = document.getElementById('convo-card');
+      const modeTabBar = document.getElementById('mode-tab-bar');
+
+      // Reset tabs & panels
+      [tabDetect, tabSpeaker, tabConvo, tabTrain].forEach(t => t && t.classList.remove('active'));
+      [panelDetect, panelSpeaker, panelConvo, panelTrain].forEach(p => p && p.classList.remove('active'));
+      modeTabBar.className = 'mode-tab-bar';
+
+      if (mode === 'detect') {
+        tabDetect.classList.add('active');
+        panelDetect.classList.add('active');
+        videoCard.style.display = 'block';
+        viCard.classList.remove('visible');
+        convoCard.classList.remove('visible');
+      } else if (mode === 'speaker') {
+        modeTabBar.classList.add('speaker-active');
+        tabSpeaker.classList.add('active');
+        panelSpeaker.classList.add('active');
+        videoCard.style.display = 'none';
+        viCard.classList.add('visible');
+        convoCard.classList.remove('visible');
+        speakText('Visually Impaired Mode active. Tap screen to speak.');
+      } else if (mode === 'convo') {
+        modeTabBar.classList.add('convo-active');
+        tabConvo.classList.add('active');
+        panelConvo.classList.add('active');
+        videoCard.style.display = 'block';
+        viCard.classList.remove('visible');
+        convoCard.classList.add('visible');
+        speakText('Bi Directional Conversation Mode ready.');
+      } else if (mode === 'train') {
+        modeTabBar.classList.add('train-active');
+        tabTrain.classList.add('active');
+        panelTrain.classList.add('active');
+        videoCard.style.display = 'block';
+        viCard.classList.remove('visible');
+        convoCard.classList.remove('visible');
+        checkTrainingButtonState();
+      }
+    }
+
+    function checkTrainingButtonState() {
+      const val = trainSignInput.value.trim();
+      btnStartTraining.disabled = (val.length === 0);
+    }
+
+    function addConvoBubble(sender, text) {
+      const convoList = document.getElementById('convo-messages-list');
+      if (!convoList) return;
+      const bubble = document.createElement('div');
+      bubble.className = `convo-bubble ${sender}`;
+      bubble.innerHTML = `
+        <span class="bubble-sender">${sender === 'deaf' ? '✋ Deaf User (Sign)' : '🎤 Blind User (Voice)'}</span>
+        <span class="bubble-text">${text}</span>
+      `;
+      convoList.appendChild(bubble);
+      convoList.scrollTop = convoList.scrollHeight;
+    }
+
+    // --- Database Import / Export Commands ---
+    function exportDataset() {
+      if (trainingData.length === 0) {
+        alert("Active vocabulary is empty. There is nothing to export.");
+        return;
+      }
+      
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(trainingData, null, 2));
+      const dlAnchorElem = document.createElement('a');
+      dlAnchorElem.setAttribute("href",     dataStr     );
+      dlAnchorElem.setAttribute("download", `signbridge_lexicon_${Date.now()}.json`);
+      dlAnchorElem.click();
+    }
+
+    function importDataset(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const parsed = JSON.parse(evt.target.result);
+          if (!Array.isArray(parsed)) {
+            throw new Error("Dataset format invalid. Root element must be an array.");
+          }
+          
+          if (parsed.length > 0) {
+            const sample = parsed[0];
+            if (!sample.label || !sample.features || !Array.isArray(sample.features)) {
+              throw new Error("Incorrect sample structure. Format must include 'label' and 'features' array.");
+            }
+          }
+
+          if (confirm(`Successfully read ${parsed.length} samples. Do you want to append this to your current vocabulary or overwrite it? (Click OK to OVERWRITE, Cancel to APPEND)`)) {
+            trainingData = parsed;
+          } else {
+            trainingData = trainingData.concat(parsed);
+          }
+
+          saveDatabase();
+          refreshSignsTable();
+          setMode('detect');
+          alert("Vocabulary dataset imported successfully.");
+        } catch (err) {
+          alert("Import failed. Invalid JSON structure: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+      importDbFile.value = '';
+    }
+
+    function resetToPresets() {
+      if (confirm("This will delete all custom gesture training and reset the vocabulary to default presets. Do you wish to continue?")) {
+        trainingData = loadDefaultDataset();
+        saveDatabase();
+        refreshSignsTable();
+        alert("Vocabulary successfully restored to defaults.");
+      }
+    }
+
+    // --- App Initializer & Event Registering ---
+    window.addEventListener('DOMContentLoaded', () => {
+      initDatabase();
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.onvoiceschanged = () => {
+          window.speechSynthesis.getVoices();
+        };
+      } else {
+        btnToggleSpeech.disabled = true;
+        btnToggleSpeech.innerHTML = '<i class="fa-solid fa-volume-xmark"></i> Voice: N/A';
+        btnToggleSpeech.classList.add('btn-secondary');
+      }
+
+      enumerateCameras();
+
+      btnToggleCamera.addEventListener('click', toggleCamera);
+      btnStartCameraPlaceholder.addEventListener('click', startCameraFeed);
+      
+      cameraSelect.addEventListener('change', (e) => {
+        selectedDeviceId = e.target.value;
+        if (isCameraActive) {
+          startCameraFeed();
+        }
+      });
+
+      // Tabs Mode selector toggle
+      document.getElementById('tab-detect').addEventListener('click', () => setMode('detect'));
+      document.getElementById('tab-speaker').addEventListener('click', () => setMode('speaker'));
+      document.getElementById('tab-convo').addEventListener('click', () => setMode('convo'));
+      document.getElementById('tab-train').addEventListener('click', () => setMode('train'));
+      
+      trainSignInput.addEventListener('input', checkTrainingButtonState);
+      btnStartTraining.addEventListener('click', startTrainingSequence);
+      
+      btnSpeakSentence.addEventListener('click', speakSentence);
+      btnClearSentence.addEventListener('click', clearSentence);
+
+      // Visually Impaired controls
+      const btnViMic = document.getElementById('btn-vi-mic');
+      const btnViRead = document.getElementById('btn-vi-read');
+      const btnViClear = document.getElementById('btn-vi-clear');
+      const viDisplay = document.getElementById('vi-transcript-text');
+      const viPlaceholder = document.getElementById('vi-placeholder-text');
+      const viSoundwave = document.getElementById('vi-soundwave');
+      const viStatus = document.getElementById('vi-status-badge');
+
+      const toggleViSpeech = () => {
+        if (isSpeechListening && speechRecognizer) {
+          speechRecognizer.stop();
+          isSpeechListening = false;
+          viSoundwave.style.display = 'none';
+          viStatus.textContent = 'STOPPED';
+          return;
+        }
+
+        speechRecognizer = initSpeechRecognizer((txt) => {
+          if (txt) {
+            viPlaceholder.style.display = 'none';
+            viDisplay.style.display = 'block';
+            viDisplay.textContent = txt;
+            
+            if (activeMode === 'convo') {
+              addConvoBubble('blind', txt);
+            }
+          }
+        }, () => {
+          viSoundwave.style.display = 'none';
+          viStatus.textContent = 'TAP TO SPEAK';
+        });
+
+        if (speechRecognizer) {
+          try {
+            speechRecognizer.start();
+            viSoundwave.style.display = 'flex';
+            viStatus.textContent = 'LISTENING...';
+          } catch(e) { console.warn(e); }
+        }
+      };
+
+      if (btnViMic) btnViMic.addEventListener('click', toggleViSpeech);
+      if (btnViRead) btnViRead.addEventListener('click', () => speakText(viTranscriptText || 'No text captured'));
+      if (btnViClear) btnViClear.addEventListener('click', () => {
+        viTranscriptText = '';
+        viDisplay.textContent = '';
+        viDisplay.style.display = 'none';
+        viPlaceholder.style.display = 'block';
+        triggerHapticFeedback([150]);
+        speakText('Cleared');
+      });
+
+      const btnConvoMic = document.getElementById('btn-convo-mic');
+      if (btnConvoMic) btnConvoMic.addEventListener('click', toggleViSpeech);
+
+      const btnConvoClear = document.getElementById('btn-convo-clear');
+      if (btnConvoClear) btnConvoClear.addEventListener('click', () => {
+        const convoList = document.getElementById('convo-messages-list');
+        if (convoList) convoList.innerHTML = '<div class="convo-bubble system" style="background: rgba(255,255,255,0.05); padding: 0.85rem; border-radius: 10px; font-size: 0.85rem; color: var(--text-muted); text-align: center;">Cleared.</div>';
+        speakText('Conversation cleared');
+      });
+
+      // High-contrast Theme & Font Size selectors
+      const selectViTheme = document.getElementById('select-vi-theme');
+      if (selectViTheme) {
+        selectViTheme.addEventListener('change', (e) => {
+          const viCard = document.getElementById('vi-card');
+          viCard.className = `visually-impaired-card visible theme-${e.target.value}`;
+        });
+      }
+      const selectViSize = document.getElementById('select-vi-size');
+      if (selectViSize) {
+        selectViSize.addEventListener('change', (e) => {
+          viDisplay.className = `vi-transcript-text size-${e.target.value}`;
+        });
+      }
+
+      btnToggleSpeech.addEventListener('click', () => {
+        isVoiceEnabled = !isVoiceEnabled;
+        btnToggleSpeech.innerHTML = isVoiceEnabled ? 
+          '<i class="fa-solid fa-volume-high"></i> Voice: ON' : 
+          '<i class="fa-solid fa-volume-xmark"></i> Voice: OFF';
+        btnToggleSpeech.className = isVoiceEnabled ? "btn btn-primary" : "btn btn-secondary";
+      });
+
+      btnExportDb.addEventListener('click', exportDataset);
+      btnImportDbTrigger.addEventListener('click', () => importDbFile.click());
+      importDbFile.addEventListener('change', importDataset);
+      btnClearDb.addEventListener('click', resetToPresets);
+
+      navigator.mediaDevices.addEventListener('devicechange', enumerateCameras);
+    });
+  </script>
+</body>
+</html>
